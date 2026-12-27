@@ -1,13 +1,14 @@
-import * as store from './store.js'; import * as C from './calc.js'; import * as chrono from './chrono.js';
-import { h, icon, btn, iconBtn, toast, sheet, ask, stepper, seg, field } from './ui.js';
+import * as C from './calc.js'; import * as chrono from './chrono.js';
+import { env, h, icon, btn, iconBtn, toast, sheet, ask, stepper, seg, field } from './ui.js';
 import { wheel } from './wheel.js'; import { sortable } from './sort.js'; import { lineChart } from './chart.js';
-const { data, status, put, remove } = store, main = document.getElementById('main'), nav = document.getElementById('nav');
+// Posés par mount : l'appli iPhone et le dashboard n'ont pas le même magasin de données.
+let store, data, status, put, remove, main, nav, vue = null, embed = false, where;
 const MUSCLES = ['Pectoraux', 'Dos', 'Épaules', 'Biceps', 'Triceps', 'Quadriceps', 'Ischios', 'Fessiers', 'Mollets', 'Abdos', 'Cardio', 'Autre'], DAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'], DAY_NAMES = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const PAGES = [['accueil', 'Accueil'], ['exos', 'Exos'], ['seances', 'Séances'], ['stats', 'Stats'], ['diet', 'Diet'], ['poids', 'Poids']];
 const cap = t => t[0].toUpperCase() + t.slice(1), plural = (n, t) => `${n} ${t}${n > 1 ? 's' : ''}`, today = () => C.iso();
-const route = () => { const [page, id] = location.hash.slice(1).split('/'); return { page: page || 'accueil', id }; }, go = to => { location.hash = to; };
+const route = () => { const [page, id] = where.get().split('/'); return { page: page || 'accueil', id }; }, go = to => where.set(to);
 const says = (e, s) => e.bodyweight ? (+s.weight ? `+${C.kg(s.weight)} kg × ${s.reps}` : `${s.reps} rép.`) : `${C.kg(s.weight)} kg × ${s.reps}`;
-let busy = false, late = false, charts = [], shown = '';
+let busy = false, late = false, charts = [], shown = '', far = [];
 const setBusy = v => { busy = v; if (!v && late) { late = false; draw(); } };
 
 const top = (title, ...right) => h('header', {}, h('h1', { textContent: title }), right, iconBtn('chrono', 'Ouvrir le chrono', chrono.open));
@@ -23,8 +24,8 @@ function home() {
   else if (!C.workouts(data).some(w => w.blocks.length)) now = empty('Tu n’as pas encore de séance. Crée la tienne, ou pars d’un exemple que tu modifieras.', btn('Créer ma séance', () => go('seances'), { className: 'go' }), btn('Partir d’un exemple', example, { className: 'wide' }));
   else if (p.workout) now = card(h('p', { className: 'over-title', textContent: 'Séance du jour' }), h('h2', { className: 'big', textContent: p.workout.name }), list(p.workout), btn('Commencer', () => begin(p.workout), { className: 'go' }), other);
   else now = card(h('p', { className: 'over-title', textContent: 'Aujourd’hui' }), h('h2', { className: 'big', textContent: p.done.length ? 'Séance faite' : 'Repos' }), p.next && h('p', { className: 'dim', textContent: `Prochaine : ${p.next.workout.name}, ${C.when(p.next.date, { weekday: 'long' })}` }), other);
-  const wait = status.waiting, sync = !status.online && h('p', { className: 'note', textContent: wait ? `Pas de connexion. ${plural(wait, 'changement')} ${wait > 1 ? 'partiront' : 'partira'} au retour d’internet.` : 'Pas de connexion. Tu peux continuer, tout est gardé sur le téléphone.' });
-  return [top(cap(C.when(t, { weekday: 'long', day: 'numeric', month: 'short' })), iconBtn('reglages', 'Réglages', settings)), status.loaded && sync, now,
+  const wait = status.waiting, sync = !status.online && h('p', { className: 'note', textContent: embed ? 'Pas de connexion : tu peux consulter, mais pas modifier.' : wait ? `Pas de connexion. ${plural(wait, 'changement')} ${wait > 1 ? 'partiront' : 'partira'} au retour d’internet.` : 'Pas de connexion. Tu peux continuer, tout est gardé sur le téléphone.' });
+  return [top(cap(C.when(t, { weekday: 'long', day: 'numeric', month: 'short' })), embed ? '' : iconBtn('reglages', 'Réglages', settings)), status.loaded && sync, now,
     card(h('div', { className: 'week' }, C.week(data, t).map((d, i) => h('div', { className: (d.done ? 'done ' : '') + (d.today ? 'today ' : '') + (d.planned ? 'planned' : ''), 'aria-label': `${DAY_NAMES[i]} : ${d.done ? 'séance faite' : d.planned ? 'séance prévue' : 'rien'}`, role: 'img' }, h('span', { textContent: DAYS[i] }), h('i', {}, d.done && icon('fait'))))),
       h('div', { className: 'tiles' }, [[n.week, 'cette semaine'], [n.month, 'ce mois-ci'], [n.total, 'en tout']].map(([v, t]) => h('div', {}, h('b', { textContent: v }), h('span', { textContent: t }))))),
     past.length ? h('section', {}, h('h2', { textContent: 'Séances réalisées' }), h('div', { className: 'list' }, past.slice(0, limit).map(s => { const sets = C.setsOf(data, s.id); return h('button', { type: 'button', className: 'line', onclick: () => detail(s.id) }, h('span', { className: 'txt' }, h('b', { textContent: s.name }), h('small', { textContent: `${cap(C.when(s.date))} · ${C.minutes(s)} min · ${plural(sets.length, 'série')}` })), h('span', { className: 'dim', textContent: `${Math.round(C.volume(sets)).toLocaleString('fr-FR')} kg` }), icon('droite')); })), past.length > limit && btn('Voir plus', () => { limit += 30; draw(); }, { className: 'wide' })) : ''];
@@ -124,20 +125,26 @@ function seances(id) {
   sortable(list, ids => ids.forEach((id, i) => { if (all.find(w => w.id === id).position !== i + 1) put('sport_workouts', { id, position: i + 1 }); }), setBusy);
   return [top('Séances', iconBtn('plus', 'Créer une séance', create)), all.length ? [h('p', { className: 'dim', textContent: 'Sans jour fixe, l’accueil propose la suivante dans cet ordre.' }), list] : empty('Une séance, c’est une liste d’exercices dans l’ordre, avec le nombre de séries.', btn('Créer ma séance', create, { className: 'go' }), btn('Partir d’un exemple', example, { className: 'wide' }))];
 }
-const create = () => sheet('Nouvelle séance', close => { const name = h('input', { maxLength: 80, placeholder: 'Pectoraux et triceps' }); return h('form', { onsubmit(e) { e.preventDefault(); const t = name.value.trim(); if (!t) { name.setAttribute('aria-invalid', 'true'); return name.focus(); } const w = put('sport_workouts', { name: t, days: [], blocks: [], position: Math.max(0, ...data.sport_workouts.map(x => x.position)) + 1 }); close(); go('seances/' + w.id); } }, field('Nom de la séance', name), h('button', { className: 'go' }, 'Créer')); });
+const create = stay => sheet('Nouvelle séance', close => { const name = h('input', { maxLength: 80, placeholder: 'Pectoraux et triceps' }); return h('form', { onsubmit(e) { e.preventDefault(); const t = name.value.trim(); if (!t) { name.setAttribute('aria-invalid', 'true'); return name.focus(); } const w = put('sport_workouts', { name: t, days: [], blocks: [], position: Math.max(0, ...data.sport_workouts.map(x => x.position)) + 1 }); close(); if (stay !== true) go('seances/' + w.id); } }, field('Nom de la séance', name), h('button', { className: 'go' }, 'Créer')); });
 let openBlock = '';
-function editor(w) {
+// Les exercices d'une séance type : blocs à déplacer, séries, répétitions, repos.
+function blocks(w) {
   const save = patch => put('sport_workouts', { id: w.id, ...patch }), change = (k, patch) => save({ blocks: w.blocks.map((b, j) => j === k ? { ...b, ...patch } : b) });
   const list = h('div', { className: 'blocks' }, w.blocks.map((b, k) => {
-    const e = C.exercise(data, b.exercise_id), on = openBlock === b.exercise_id, el = h('div', { className: 'block' + (on ? ' open' : '') }, h('button', { type: 'button', className: 'grip', 'aria-label': `Déplacer ${e.name}` }, icon('poignee')), h('button', { type: 'button', className: 'name', 'aria-expanded': String(on), onclick: () => { openBlock = on ? '' : b.exercise_id; draw(); } }, h('b', { textContent: e.name }), h('small', { textContent: `${b.reps} rép. · repos ${b.rest ? chrono.clock(b.rest) : 'sans'}` })), stepper(b.sets, { min: 1, max: 20, label: `séries, ${e.name}`, format: v => plural(v, 'série'), set: v => change(k, { sets: v }) }),
+    const e = C.exercise(data, b.exercise_id), key = w.id + b.exercise_id, on = openBlock === key, el = h('div', { className: 'block' + (on ? ' open' : '') }, h('button', { type: 'button', className: 'grip', 'aria-label': `Déplacer ${e.name}` }, icon('poignee')), h('button', { type: 'button', className: 'name', 'aria-expanded': String(on), onclick: () => { openBlock = on ? '' : key; draw(); } }, h('b', { textContent: e.name }), h('small', { textContent: `${b.reps} rép. · repos ${b.rest ? chrono.clock(b.rest) : 'sans'}` })), stepper(b.sets, { min: 1, max: 20, label: `séries, ${e.name}`, format: v => plural(v, 'série'), set: v => change(k, { sets: v }) }),
       on && h('div', { className: 'more' }, h('div', {}, h('span', { textContent: 'Répétitions visées' }), stepper(b.reps, { min: 1, max: 100, label: 'répétitions visées', set: v => change(k, { reps: v }) })), h('div', {}, h('span', { textContent: 'Repos' }), stepper(b.rest, { step: 15, max: 600, label: 'repos', format: v => v ? chrono.clock(v) : 'Sans', set: v => change(k, { rest: v }) })), btn('Retirer de la séance', () => { const old = w.blocks; save({ blocks: w.blocks.filter((_, j) => j !== k) }); toast(`${e.name} retiré.`, 'Annuler', () => save({ blocks: old })); }, { className: 'bare danger' }))); el.dataset.id = b.exercise_id; return el;
   }));
-  sortable(list, (ids, key) => { save({ blocks: ids.map(id => w.blocks.find(b => b.exercise_id === id)) }); if (key) main.querySelector(`.block[data-id="${key}"] .grip`)?.focus(); }, setBusy);
-  const name = h('input', { className: 'title', value: w.name, maxLength: 80, 'aria-label': 'Nom de la séance', onchange() { const t = name.value.trim(); if (t) save({ name: t }); else name.value = w.name; } });
-  return [h('header', {}, iconBtn('retour', 'Toutes les séances', () => go('seances')), name, iconBtn('chrono', 'Ouvrir le chrono', chrono.open)),
-    h('div', { className: 'days', role: 'group', 'aria-label': 'Jours de la séance' }, DAYS.map((d, i) => btn(d, () => save({ days: w.days.includes(i + 1) ? w.days.filter(x => x !== i + 1) : [...w.days, i + 1].sort() }), { 'aria-label': DAY_NAMES[i], 'aria-pressed': String(w.days.includes(i + 1)) }))),
-    w.blocks.length ? list : empty('Ajoute tes exercices, puis déplace-les avec la poignée.'), btn('Ajouter des exercices', () => pickExo(w.blocks.map(b => b.exercise_id), ids => save({ blocks: [...w.blocks, ...ids.map(block)] })), { className: 'wide' }),
-    w.blocks.length ? btn('Commencer cette séance', () => begin(w), { className: 'go' }) : '', btn('Supprimer la séance', () => ask(`Supprimer « ${w.name} » ?`, 'Les séances déjà faites restent dans ton historique.', 'Supprimer', () => { go('seances'); remove('sport_workouts', w.id); }), { className: 'bare danger' })];
+  sortable(list, ids => save({ blocks: ids.map(id => w.blocks.find(b => b.exercise_id === id)) }), setBusy); return list;
+}
+const rename = w => { const name = h('input', { className: 'title', value: w.name, maxLength: 80, 'aria-label': 'Nom de la séance', onchange() { const t = name.value.trim(); if (t) put('sport_workouts', { id: w.id, name: t }); else name.value = w.name; } }); return name; };
+const addTo = w => pickExo(w.blocks.map(b => b.exercise_id), ids => put('sport_workouts', { id: w.id, blocks: [...w.blocks, ...ids.map(block)] }));
+const drop = (w, after = () => {}) => ask(`Supprimer « ${w.name} » ?`, 'Les séances déjà faites restent dans ton historique.', 'Supprimer', () => { after(); remove('sport_workouts', w.id); });
+const flip = (w, day) => put('sport_workouts', { id: w.id, days: w.days.includes(day) ? w.days.filter(x => x !== day) : [...w.days, day].sort() });
+function editor(w) {
+  return [h('header', {}, iconBtn('retour', 'Toutes les séances', () => go('seances')), rename(w), iconBtn('chrono', 'Ouvrir le chrono', chrono.open)),
+    h('div', { className: 'days', role: 'group', 'aria-label': 'Jours de la séance' }, DAYS.map((d, i) => btn(d, () => flip(w, i + 1), { 'aria-label': DAY_NAMES[i], 'aria-pressed': String(w.days.includes(i + 1)) }))),
+    w.blocks.length ? blocks(w) : empty('Ajoute tes exercices, puis déplace-les avec la poignée.'), btn('Ajouter des exercices', () => addTo(w), { className: 'wide' }),
+    w.blocks.length ? btn('Commencer cette séance', () => begin(w), { className: 'go' }) : '', btn('Supprimer la séance', () => drop(w, () => go('seances')), { className: 'bare danger' })];
 }
 
 // ---- Statistiques ----
@@ -169,13 +176,17 @@ function weigh(w) {
 
 // ---- Diet ----
 let dietDay = '', dietKey = 'kcal'; const whole = v => Math.round(v).toLocaleString('fr-FR');
-function diet() {
-  const t = today(), date = dietDay || t, list = C.meals(data, date), sum = C.eaten(list), goal = C.targets(data), any = ['kcal', 'protein', 'carbs', 'fat'].some(k => goal[k]), move = n => { const d = C.addDays(date, n); dietDay = d >= t ? '' : d; draw(); };
+function dietCard(date) {
+  const sum = C.eaten(C.meals(data, date)), goal = C.targets(data), any = ['kcal', 'protein', 'carbs', 'fat'].some(k => goal[k]);
   const bar = (v, max) => { const i = h('i'); i.style.width = Math.min(100, v / max * 100) + '%'; return h('div', { className: 'gauge', role: 'img', 'aria-label': `${Math.round(v / max * 100)} %` }, i); }, gap = (v, max, u) => Math.round(v) === max ? 'objectif atteint' : v < max ? `reste ${whole(max - v)}${u}` : `${whole(v - max)}${u} de plus`;
   const row = ([k, name]) => h('div', { className: 'macro' }, h('span', { textContent: name }), h('span', {}, h('b', { textContent: `${whole(sum[k])} g` }), goal[k] ? h('small', { textContent: ` / ${goal[k]} g, ${gap(sum[k], goal[k], ' g')}` }) : ''), goal[k] ? bar(sum[k], goal[k]) : '');
+  return card(h('p', { className: 'hero' }, h('b', { textContent: whole(sum.kcal) }), goal.kcal ? ` / ${whole(goal.kcal)} kcal` : ' kcal'), goal.kcal ? [bar(sum.kcal, goal.kcal), h('p', { className: 'dim', textContent: cap(gap(sum.kcal, goal.kcal, ' kcal')) })] : '', C.MACROS.map(row), btn('Ajouter', () => mealForm(null, date), { className: 'go' }), btn(any ? 'Modifier mes objectifs' : 'Choisir mes objectifs', goalForm, { className: 'bare' }));
+}
+function diet() {
+  const t = today(), date = dietDay || t, list = C.meals(data, date), move = n => { const d = C.addDays(date, n); dietDay = d >= t ? '' : d; draw(); };
   const all = C.dietDays(data, dietKey), from = C.addDays(t, -30), points = all.filter(p => p.date >= from), often = C.usual(data), unit = dietKey === 'kcal' ? 'kcal' : 'g';
   return [top('Diet', iconBtn('plus', 'Ajouter', () => mealForm(null, date))), h('div', { className: 'daynav' }, iconBtn('retour', 'Jour précédent', () => move(-1)), h('b', { textContent: date === t ? 'Aujourd’hui' : cap(C.when(date, { weekday: 'long', day: 'numeric', month: 'long' })) }), iconBtn('droite', 'Jour suivant', () => move(1), { disabled: date === t })),
-    card(h('p', { className: 'hero' }, h('b', { textContent: whole(sum.kcal) }), goal.kcal ? ` / ${whole(goal.kcal)} kcal` : ' kcal'), goal.kcal ? [bar(sum.kcal, goal.kcal), h('p', { className: 'dim', textContent: cap(gap(sum.kcal, goal.kcal, ' kcal')) })] : '', C.MACROS.map(row), btn('Ajouter', () => mealForm(null, date), { className: 'go' }), btn(any ? 'Modifier mes objectifs' : 'Choisir mes objectifs', goalForm, { className: 'bare' })),
+    dietCard(date),
     often.length ? h('section', {}, h('h2', { textContent: 'Ajouter encore' }), h('div', { className: 'chips' }, often.map(m => btn(`${m.name} · ${whole(m.kcal)}`, () => { const n = put('sport_meals', { date, name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat }); toast(`${m.name} ajouté.`, 'Annuler', () => remove('sport_meals', n.id)); }, { 'aria-label': `Ajouter ${m.name}, ${whole(m.kcal)} kcal` })))) : '',
     list.length ? h('section', {}, h('h2', { textContent: 'Noté ce jour' }), h('div', { className: 'list' }, list.map(m => h('button', { type: 'button', className: 'line', onclick: () => mealForm(m, date) }, h('span', { className: 'txt' }, h('b', { textContent: m.name || 'Sans nom' }), h('small', { textContent: `P ${C.kg(m.protein)} · G ${C.kg(m.carbs)} · L ${C.kg(m.fat)}` })), h('span', { textContent: `${whole(m.kcal)} kcal` }), icon('droite'))))) : '',
     all.length > 1 ? card(h('p', { className: 'dim', textContent: 'Trente derniers jours' }), points.length ? chart(points, { unit, label: dietKey === 'kcal' ? 'Kcal par jour' : 'Grammes par jour', whole: true }) : h('p', { className: 'dim', textContent: 'Rien sur cette période.' }), seg([['kcal', 'Kcal'], ['protein', 'Prot.'], ['carbs', 'Gluc.'], ['fat', 'Lip.']], dietKey, v => { dietKey = v; draw(); }, 'Mesure')) : ''];
@@ -205,20 +216,51 @@ function login() {
   return [h('div', { className: 'login' }, h('h1', { textContent: 'Muscu' }), h('form', { className: 'card', async onsubmit(e) { e.preventDefault(); say.textContent = ''; send.disabled = true; try { await store.login(code.value); } catch (x) { say.textContent = x.message; } send.disabled = false; } }, field('Code de connexion', code), send, say, h('p', { className: 'dim', textContent: 'Sur ton ordinateur : Dashboard, Réglages, « Créer un code ».' })))];
 }
 
+// ---- Page d'ensemble, à côté de l'appli dans le dashboard ----
+let seenExo = '';
+function overall() {
+  const t = today(), all = C.workouts(data), week = C.week(data, t), n = C.counts(data, t), past = C.finished(data), lw = C.weights(data), last = lw.at(-1), wp = recent(lw, wRange).map(w => ({ date: w.date, value: +w.kg }));
+  const dayOf = (d, i) => { const l = all.filter(w => w.days.includes(i + 1)); return h('button', { type: 'button', className: 'day' + (d.today ? ' today' : ''), 'aria-label': `${cap(DAY_NAMES[i])} : ${l.length ? l.map(w => w.name).join(', ') : 'repos'}, modifier`, onclick: () => dayForm(i) }, h('span', { className: 'dn' }, h('span', { textContent: cap(DAY_NAMES[i].slice(0, 3)) }), d.done ? icon('fait') : ''), l.length ? l.map(w => h('b', { textContent: w.name })) : h('small', { textContent: 'Repos' })); };
+  const session = w => h('section', { className: 'card seance' }, h('div', { className: 'sh' }, rename(w), iconBtn('fermer', `Supprimer ${w.name}`, () => drop(w))), h('small', { textContent: cap(dayText(w)) }), w.blocks.length ? blocks(w) : h('p', { className: 'dim', textContent: 'Aucun exercice pour l’instant.' }), h('div', { className: 'two' }, btn('Ajouter', () => addTo(w), { 'aria-label': 'Ajouter des exercices' }), btn('Commencer', () => begin(w), { disabled: !w.blocks.length })));
+  const used = data.sport_exercises.filter(x => data.sport_sets.some(s => s.exercise_id === x.id)).sort(C.byPos), e = used.find(x => x.id === seenExo) || used.find(x => x.id === past.flatMap(s => C.setsOf(data, s.id))[0]?.exercise_id) || used[0]; let progress = h('p', { className: 'dim', textContent: 'Ta progression apparaîtra après ta première séance.' });
+  if (e) {
+    const ms = C.metricsOf(e), m = ms.includes(metric) ? metric : ms[0], points = recent(C.history(data, e.id), range).filter(x => x[m] != null).map(x => ({ date: x.date, value: Math.round(x[m] * 10) / 10, note: x.session.name })), select = h('select', { 'aria-label': 'Exercice suivi', onchange() { seenExo = select.value; draw(); } }, used.map(x => h('option', { value: x.id, textContent: x.name }))); select.value = e.id;
+    progress = [select, points.length ? chart(points, { unit: C.METRICS[m][1], label: C.METRICS[m][0], whole: m === 'reps' }) : h('p', { className: 'dim', textContent: 'Rien sur cette période.' }), seg(ms.map(k => [k, e.bodyweight && k === 'max' ? 'Lest' : C.METRICS[k][0]]), m, v => { metric = v; draw(); }, 'Mesure')];
+  }
+  return [h('header', {}, h('h1', { textContent: 'Vue d’ensemble' }), btn('Nouvel exercice', () => exoForm()), btn('Nouvelle séance', () => create(true), { className: 'go small' })),
+    h('section', {}, h('div', { className: 'plan' }, week.map(dayOf)), h('p', { className: 'dim', textContent: 'Clique sur un jour pour choisir sa séance.' })),
+    h('div', { className: 'cols' }, h('div', {}, h('h2', { textContent: 'Mes séances' }), all.length ? h('div', { className: 'seances' }, all.map(session)) : empty('Crée ta première séance, ou pars d’un exemple que tu modifieras.', btn('Créer ma séance', () => create(true), { className: 'go' }), btn('Partir d’un exemple', example, { className: 'wide' })),
+      past.length ? [h('h2', { textContent: 'Séances réalisées' }), h('div', { className: 'list' }, past.slice(0, 8).map(s => h('button', { type: 'button', className: 'line', onclick: () => detail(s.id) }, h('span', { className: 'txt' }, h('b', { textContent: s.name }), h('small', { textContent: `${cap(C.when(s.date))} · ${C.minutes(s)} min · ${plural(C.setsOf(data, s.id).length, 'série')}` })), icon('droite'))))] : ''),
+      h('div', {}, h('h2', { textContent: 'Où j’en suis' }), card(h('div', { className: 'tiles' }, [[n.week, 'cette semaine'], [n.month, 'ce mois-ci'], [n.total, 'en tout']].map(([v, x]) => h('div', {}, h('b', { textContent: v }), h('span', { textContent: x }))))), card(h('h3', { textContent: 'Progression' }), progress),
+        card(h('h3', { textContent: 'Poids' }), last ? h('p', { className: 'hero' }, h('b', { textContent: C.kg(last.kg) }), ' kg') : '', wp.length > 1 ? chart(wp, { unit: 'kg', label: 'Poids' }) : '', btn(last?.date === t ? 'Corriger la pesée du jour' : 'Noter mon poids', () => weigh(), { className: 'wide' })), h('h2', { textContent: 'Diet du jour' }), dietCard(t)))];
+}
+const dayForm = i => sheet(cap(DAY_NAMES[i]), (close, redraw) => { const all = C.workouts(data); return [h('p', { className: 'dim', textContent: all.length ? 'Choisis la ou les séances de ce jour.' : 'Crée d’abord une séance.' }), h('div', { className: 'chips' }, all.map(w => btn(w.name, () => { flip(w, i + 1); redraw(); }, { 'aria-pressed': String(w.days.includes(i + 1)) }))), btn('Terminé', close, { className: 'go' })]; });
+
+// Remplace le contenu d'une page en gardant la position, le champ actif et un nom en cours de frappe.
+function fill(box, kids, scroll) {
+  const el = box.getRootNode().activeElement, label = box.contains(el) && el.getAttribute('aria-label'), same = () => [...box.querySelectorAll('[aria-label]')].filter(x => x.getAttribute('aria-label') === label), at = label ? same().indexOf(el) : -1, typed = label && el.matches('input.title') ? [el.value, el.selectionStart, el.selectionEnd] : null;
+  box.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false && k !== '')); box.scrollTop = scroll;
+  if (at < 0) return; const next = same()[at]; if (!next) return; if (typed) { next.value = typed[0]; next.focus({ preventScroll: true }); next.setSelectionRange(typed[1], typed[2]); } else next.focus({ preventScroll: true });
+}
+const plots = () => { const l = charts.map(([el, points, opts]) => [el, points, opts]); charts = []; return l; }, start = l => l.map(([el, points, opts]) => lineChart(el, points, opts));
+let near = [];
 function draw() {
-  if (busy) { late = true; return; }
-  const { page, id } = route(), key = page + (id || ''), inside = status.connected, full = inside && page === 'faire', scroll = key === shown ? main.scrollTop : 0, el = document.activeElement, typing = main.contains(el) && el.matches('input.title') && key === shown ? [el.value, el.selectionStart] : null;
-  for (const c of charts) c.stop?.destroy(); charts = []; shown = key;
-  const kids = !inside ? login() : page === 'faire' ? doing() : page === 'exos' ? exos() : page === 'seances' ? seances(id) : page === 'stats' ? stats(id) : page === 'poids' ? poids() : page === 'diet' ? diet() : home();
-  main.className = full ? 'full' : ''; main.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false && k !== '')); main.scrollTop = scroll;
-  charts = charts.map(([el, points, opts]) => ({ stop: lineChart(el, points, opts) }));
-  nav.hidden = !inside || full; nav.replaceChildren(...PAGES.map(([p, t]) => h('a', { href: '#' + p, ...(p === page ? { 'aria-current': 'page' } : {}) }, icon(p), h('span', { textContent: t }))));
-  if (typing) { const t = main.querySelector('input.title'); if (t) { t.value = typing[0]; t.focus(); t.setSelectionRange(typing[1], typing[1]); } }
+  if (!main) return; if (busy) { late = true; return; }
+  const { page, id } = route(), key = page + (id || ''), inside = status.connected, full = inside && page === 'faire', scroll = key === shown ? main.scrollTop : 0;
+  for (const c of near) c.destroy(); charts = [];
+  const kids = !inside ? embed ? [empty('Pas connecté.')] : login() : page === 'faire' ? doing() : page === 'exos' ? exos() : page === 'seances' ? seances(id) : page === 'stats' ? stats(id) : page === 'poids' ? poids() : page === 'diet' ? diet() : home();
+  main.className = full ? 'full' : ''; const mine = plots(); if (key !== shown) main.getRootNode().activeElement?.blur?.(); shown = key; fill(main, kids, scroll); near = start(mine);
+  nav.hidden = !inside || full; nav.replaceChildren(...PAGES.map(([p, t]) => h('a', { href: '#' + p, onclick(e) { if (embed) { e.preventDefault(); go(p); } }, ...(p === page ? { 'aria-current': 'page' } : {}) }, icon(p), h('span', { textContent: t }))));
+  if (vue) { for (const c of far) c.destroy(); const kids = inside ? overall() : [], l = plots(); fill(vue, kids, vue.scrollTop); far = start(l); }
   chrono.awake(full);
 }
-addEventListener('hashchange', () => { busy = false; draw(); });
-let day = today(); setInterval(() => { if (day !== today()) { day = today(); draw(); } }, 30000);
-// Pendant une connexion, un simple changement d'état ne doit pas effacer le code en cours de frappe.
-store.watch(what => { if (what === 'refused') return toast('Un changement a été refusé par la base. J’ai remis la version enregistrée.'); if (!status.connected && main.querySelector('.login')) return; draw(); });
-if ('serviceWorker' in navigator && !/[?&]sans-cache/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(console.error);
-store.start().then(draw, e => { console.error(e); draw(); });
+// host : le cadre du téléphone. side : la page d'ensemble, dans le dashboard seulement. place : { get, set } de la page ouverte.
+function mount({ from, host, side = null, place }) {
+  store = from; ({ data, status, put, remove } = store); where = place; embed = !!side; busy = false; shown = '';
+  const clockBox = h('div', { id: 'chrono', hidden: true }), say = h('div', { id: 'toast', role: 'status', hidden: true }); main = h('main', { 'data-scroll': '' }); nav = h('nav', { id: 'nav', 'aria-label': 'Pages', hidden: true }); host.replaceChildren(clockBox, main, nav); (side ? host.parentElement.parentElement : host).append(say); // dans le dashboard, le message se voit des deux côtés
+  env.toast = say; env.modal = !embed; env.sheets = host; env.open = 0;
+  if (side) { vue = h('div', { className: 'over', 'data-scroll': '' }); side.replaceChildren(vue); for (const box of [host, side]) for (const type of ['pointerdown', 'focusin']) box.addEventListener(type, () => { env.sheets = box; }, true); }
+  const off = chrono.mount(clockBox, embed); let day = today(); const timer = setInterval(() => { if (day !== today()) { day = today(); draw(); } }, 30000);
+  return { draw, moved() { busy = false; draw(); }, isOpen: () => busy || env.open > 0, destroy() { off(); clearInterval(timer); for (const c of [...near, ...far]) c.destroy(); near = []; far = []; main = nav = vue = null; } };
+}
+export { mount, toast };

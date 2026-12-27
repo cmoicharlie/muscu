@@ -12,9 +12,11 @@ const icon = name => { const NS = 'http://www.w3.org/2000/svg', s = document.cre
 const btn = (text, onclick, props = {}) => h('button', { type: 'button', onclick, ...props }, text);
 const iconBtn = (name, label, onclick, props = {}) => h('button', { type: 'button', className: 'ic', 'aria-label': label, onclick, ...props }, icon(name));
 
+// Réglé par mount : toast = élément des messages, sheets = où s'ouvrent les panneaux, modal = panneaux sur tout l'écran (iPhone).
+const env = { toast: null, sheets: null, modal: true, open: 0 };
 let toastTimer;
 function toast(text, action, run) {
-  const t = document.getElementById('toast'); clearTimeout(toastTimer); t.replaceChildren(h('span', { textContent: text }), ...(action ? [btn(action, () => { t.hidden = true; run(); })] : [])); t.hidden = false;
+  const t = env.toast; clearTimeout(toastTimer); t.replaceChildren(h('span', { textContent: text }), ...(action ? [btn(action, () => { t.hidden = true; run(); })] : [])); t.hidden = false;
   toastTimer = setTimeout(() => t.hidden = true, action ? 7000 : 4000);
 }
 // Panneau qui monte du bas. body(close, redraw) rend son contenu.
@@ -22,7 +24,12 @@ function sheet(title, body) {
   const box = h('dialog', { className: 'sheet', 'aria-label': title }), inner = h('div', { className: 'inner' }), close = () => box.close();
   const draw = () => { const top = box.scrollTop; inner.replaceChildren(...[body(close, draw)].flat(9).filter(Boolean)); box.scrollTop = top; };
   box.append(h('div', { className: 'head' }, h('h2', { textContent: title }), iconBtn('fermer', 'Fermer', close)), inner); draw();
-  box.onclick = e => { if (e.target === box) close(); }; box.onclose = () => box.remove(); document.body.append(box); box.showModal(); return { close, draw };
+  box.onclick = e => { if (e.target === box) close(); }; const where = env.sheets || document.body, before = where.getRootNode().activeElement; env.open++;
+  // Dans le dashboard, le panneau reste dans son cadre : ce qui est derrière est désactivé à la main.
+  const shade = env.modal ? null : h('div', { className: 'shade', onclick: close }), behind = env.modal ? [] : [...where.children].filter(e => !e.inert);
+  box.onclose = () => { env.open--; box.remove(); shade?.remove(); for (const e of behind) e.inert = false; if (!env.modal && before?.isConnected) before.focus({ preventScroll: true }); };
+  if (env.modal) { where.append(box); box.showModal(); } else { for (const e of behind) e.inert = true; box.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }; where.append(shade, box); box.show(); }
+  return { close, draw };
 }
 const ask = (title, text, yes, run) => sheet(title, close => [h('p', { textContent: text }), h('div', { className: 'two' }, btn('Annuler', close), btn(yes, () => { close(); run(); }, { className: 'danger' }))]);
 function stepper(value, { step = 1, min = 0, max = 999, label, format = v => v, set }) {
@@ -31,4 +38,4 @@ function stepper(value, { step = 1, min = 0, max = 999, label, format = v => v, 
 }
 const seg = (options, value, set, label) => h('div', { className: 'seg', role: 'group', 'aria-label': label }, options.map(([v, t]) => btn(t, () => set(v), { 'aria-pressed': String(v === value) })));
 const field = (label, input) => h('label', { className: 'field' }, h('span', { textContent: label }), input);
-export { h, icon, btn, iconBtn, toast, sheet, ask, stepper, seg, field };
+export { env, h, icon, btn, iconBtn, toast, sheet, ask, stepper, seg, field };

@@ -3,7 +3,7 @@ import { h, icon, btn, iconBtn, toast, sheet, ask, stepper, seg, field } from '.
 import { wheel } from './wheel.js'; import { sortable } from './sort.js'; import { lineChart } from './chart.js';
 const { data, status, put, remove } = store, main = document.getElementById('main'), nav = document.getElementById('nav');
 const MUSCLES = ['Pectoraux', 'Dos', 'Épaules', 'Biceps', 'Triceps', 'Quadriceps', 'Ischios', 'Fessiers', 'Mollets', 'Abdos', 'Cardio', 'Autre'], DAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'], DAY_NAMES = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
-const PAGES = [['accueil', 'Accueil'], ['exos', 'Exos'], ['seances', 'Séances'], ['stats', 'Stats'], ['poids', 'Poids']];
+const PAGES = [['accueil', 'Accueil'], ['exos', 'Exos'], ['seances', 'Séances'], ['stats', 'Stats'], ['diet', 'Diet'], ['poids', 'Poids']];
 const cap = t => t[0].toUpperCase() + t.slice(1), plural = (n, t) => `${n} ${t}${n > 1 ? 's' : ''}`, today = () => C.iso();
 const route = () => { const [page, id] = location.hash.slice(1).split('/'); return { page: page || 'accueil', id }; }, go = to => { location.hash = to; };
 const says = (e, s) => e.bodyweight ? (+s.weight ? `+${C.kg(s.weight)} kg × ${s.reps}` : `${s.reps} rép.`) : `${C.kg(s.weight)} kg × ${s.reps}`;
@@ -167,6 +167,36 @@ function weigh(w) {
   });
 }
 
+// ---- Diet ----
+let dietDay = '', dietKey = 'kcal'; const whole = v => Math.round(v).toLocaleString('fr-FR');
+function diet() {
+  const t = today(), date = dietDay || t, list = C.meals(data, date), sum = C.eaten(list), goal = C.targets(data), any = ['kcal', 'protein', 'carbs', 'fat'].some(k => goal[k]), move = n => { const d = C.addDays(date, n); dietDay = d >= t ? '' : d; draw(); };
+  const bar = (v, max) => { const i = h('i'); i.style.width = Math.min(100, v / max * 100) + '%'; return h('div', { className: 'gauge', role: 'img', 'aria-label': `${Math.round(v / max * 100)} %` }, i); }, gap = (v, max, u) => Math.round(v) === max ? 'objectif atteint' : v < max ? `reste ${whole(max - v)}${u}` : `${whole(v - max)}${u} de plus`;
+  const row = ([k, name]) => h('div', { className: 'macro' }, h('span', { textContent: name }), h('span', {}, h('b', { textContent: `${whole(sum[k])} g` }), goal[k] ? h('small', { textContent: ` / ${goal[k]} g, ${gap(sum[k], goal[k], ' g')}` }) : ''), goal[k] ? bar(sum[k], goal[k]) : '');
+  const all = C.dietDays(data, dietKey), from = C.addDays(t, -30), points = all.filter(p => p.date >= from), often = C.usual(data), unit = dietKey === 'kcal' ? 'kcal' : 'g';
+  return [top('Diet', iconBtn('plus', 'Ajouter', () => mealForm(null, date))), h('div', { className: 'daynav' }, iconBtn('retour', 'Jour précédent', () => move(-1)), h('b', { textContent: date === t ? 'Aujourd’hui' : cap(C.when(date, { weekday: 'long', day: 'numeric', month: 'long' })) }), iconBtn('droite', 'Jour suivant', () => move(1), { disabled: date === t })),
+    card(h('p', { className: 'hero' }, h('b', { textContent: whole(sum.kcal) }), goal.kcal ? ` / ${whole(goal.kcal)} kcal` : ' kcal'), goal.kcal ? [bar(sum.kcal, goal.kcal), h('p', { className: 'dim', textContent: cap(gap(sum.kcal, goal.kcal, ' kcal')) })] : '', C.MACROS.map(row), btn('Ajouter', () => mealForm(null, date), { className: 'go' }), btn(any ? 'Modifier mes objectifs' : 'Choisir mes objectifs', goalForm, { className: 'bare' })),
+    often.length ? h('section', {}, h('h2', { textContent: 'Ajouter encore' }), h('div', { className: 'chips' }, often.map(m => btn(`${m.name} · ${whole(m.kcal)}`, () => { const n = put('sport_meals', { date, name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat }); toast(`${m.name} ajouté.`, 'Annuler', () => remove('sport_meals', n.id)); }, { 'aria-label': `Ajouter ${m.name}, ${whole(m.kcal)} kcal` })))) : '',
+    list.length ? h('section', {}, h('h2', { textContent: 'Noté ce jour' }), h('div', { className: 'list' }, list.map(m => h('button', { type: 'button', className: 'line', onclick: () => mealForm(m, date) }, h('span', { className: 'txt' }, h('b', { textContent: m.name || 'Sans nom' }), h('small', { textContent: `P ${C.kg(m.protein)} · G ${C.kg(m.carbs)} · L ${C.kg(m.fat)}` })), h('span', { textContent: `${whole(m.kcal)} kcal` }), icon('droite'))))) : '',
+    all.length > 1 ? card(h('p', { className: 'dim', textContent: 'Trente derniers jours' }), points.length ? chart(points, { unit, label: dietKey === 'kcal' ? 'Kcal par jour' : 'Grammes par jour', whole: true }) : h('p', { className: 'dim', textContent: 'Rien sur cette période.' }), seg([['kcal', 'Kcal'], ['protein', 'Prot.'], ['carbs', 'Gluc.'], ['fat', 'Lip.']], dietKey, v => { dietKey = v; draw(); }, 'Mesure')) : ''];
+}
+const grams = (value, label) => h('input', { inputMode: 'decimal', value: value ? C.kg(value).replace(/\s/g, '') : '', placeholder: '0', 'aria-label': label });
+// Lit un nombre facultatif. Rend null si le texte n'est pas un nombre accepté, et marque le champ.
+function readNumber(input, max) { input.removeAttribute('aria-invalid'); if (!input.value.trim()) return 0; const v = C.number(input.value); if (v >= 0 && v <= max) return v; input.setAttribute('aria-invalid', 'true'); input.focus(); return null; }
+function mealForm(m, date) {
+  sheet(m ? 'Modifier' : 'Ajouter', close => {
+    const name = h('input', { value: m?.name || '', maxLength: 80, placeholder: 'Petit-déjeuner (facultatif)' }), kcal = grams(m?.kcal, 'Kcal'), g = C.MACROS.map(([k, label]) => grams(m?.[k], label + ' en grammes')), guess = () => { const v = C.energy(Object.fromEntries(C.MACROS.map(([k], i) => [k, C.number(g[i].value) || 0]))); kcal.placeholder = v ? `${v} d’après les macros` : '0'; return v; }; g.forEach(i => i.oninput = guess); guess();
+    return h('form', { onsubmit(e) { e.preventDefault(); const [p, c, f] = g.map(i => readNumber(i, 5000)), k = readNumber(kcal, 20000); if ([p, c, f, k].includes(null)) return; const total = kcal.value.trim() ? Math.round(k) : guess(); if (!total && !p && !c && !f) { kcal.setAttribute('aria-invalid', 'true'); return kcal.focus(); } const ten = v => Math.round(v * 10) / 10; put('sport_meals', { ...(m ? { id: m.id } : {}), date: m?.date || date, name: name.value.trim(), kcal: total, protein: ten(p), carbs: ten(c), fat: ten(f) }); close(); } },
+      field('Nom', name), field('Kcal', kcal), h('div', { className: 'grid3' }, C.MACROS.map(([, label], i) => field(label + ' (g)', g[i]))), h('p', { className: 'dim', textContent: 'Laisse les kcal vides pour les calculer d’après les macros.' }), h('button', { className: 'go' }, m ? 'Enregistrer' : 'Ajouter'), m && btn('Supprimer', () => { remove('sport_meals', m.id); close(); }, { className: 'wide danger' }));
+  });
+}
+function goalForm() {
+  sheet('Objectifs par jour', close => {
+    const now = C.targets(data), kcal = grams(now.kcal, 'Kcal par jour'), g = C.MACROS.map(([k, label]) => grams(now[k], label + ' par jour'));
+    return h('form', { onsubmit(e) { e.preventDefault(); const k = readNumber(kcal, 20000), l = g.map(i => readNumber(i, 2000)); if (k == null || l.includes(null)) return; const v = x => Math.round(x) || null; put('sport_targets', { id: C.TARGET, kcal: v(k), protein: v(l[0]), carbs: v(l[1]), fat: v(l[2]) }); close(); } }, field('Kcal', kcal), h('div', { className: 'grid3' }, C.MACROS.map(([, label], i) => field(label + ' (g)', g[i]))), h('p', { className: 'dim', textContent: 'Laisse vide ce que tu ne veux pas suivre.' }), h('button', { className: 'go' }, 'Enregistrer'));
+  });
+}
+
 // ---- Connexion ----
 function login() {
   const phone = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
@@ -179,7 +209,7 @@ function draw() {
   if (busy) { late = true; return; }
   const { page, id } = route(), key = page + (id || ''), inside = status.connected, full = inside && page === 'faire', scroll = key === shown ? main.scrollTop : 0, el = document.activeElement, typing = main.contains(el) && el.matches('input.title') && key === shown ? [el.value, el.selectionStart] : null;
   for (const c of charts) c.stop?.destroy(); charts = []; shown = key;
-  const kids = !inside ? login() : page === 'faire' ? doing() : page === 'exos' ? exos() : page === 'seances' ? seances(id) : page === 'stats' ? stats(id) : page === 'poids' ? poids() : home();
+  const kids = !inside ? login() : page === 'faire' ? doing() : page === 'exos' ? exos() : page === 'seances' ? seances(id) : page === 'stats' ? stats(id) : page === 'poids' ? poids() : page === 'diet' ? diet() : home();
   main.className = full ? 'full' : ''; main.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false && k !== '')); main.scrollTop = scroll;
   charts = charts.map(([el, points, opts]) => ({ stop: lineChart(el, points, opts) }));
   nav.hidden = !inside || full; nav.replaceChildren(...PAGES.map(([p, t]) => h('a', { href: '#' + p, ...(p === page ? { 'aria-current': 'page' } : {}) }, icon(p), h('span', { textContent: t }))));

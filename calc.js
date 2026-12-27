@@ -57,7 +57,17 @@ function change(d, n) {
 }
 // Une pesée par jour : même identifiant sur tous les appareils, même sans internet.
 const weightRow = (d, date, value) => ({ id: d.sport_weights.find(w => w.date === date)?.id || '00000000-0000-4000-8000-0000' + date.replaceAll('-', ''), date, kg: value });
+// Diet : kcal et macros en grammes, une ligne par chose mangée.
+const MACROS = [['protein', 'Protéines', 4], ['carbs', 'Glucides', 4], ['fat', 'Lipides', 9]], TARGET = '00000000-0000-4000-8000-000000000001';
+const meals = (d, date) => d.sport_meals.filter(m => m.date === date).sort((a, b) => (a.created_at || '~').localeCompare(b.created_at || '~'));
+const eaten = l => l.reduce((s, m) => { for (const k of ['kcal', 'protein', 'carbs', 'fat']) s[k] += +m[k]; return s; }, { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+const targets = d => d.sport_targets[0] || {};
+const energy = m => Math.round(MACROS.reduce((s, [k, , n]) => s + (+m[k] || 0) * n, 0)); // kcal d'après les macros
+// Un point par jour où quelque chose a été noté.
+const dietDays = (d, key) => { const by = new Map(); for (const m of d.sport_meals) by.set(m.date, (by.get(m.date) || 0) + +m[key]); return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([date, v]) => ({ date, value: Math.round(v) })); };
+// Les choses nommées les plus souvent notées, avec leurs dernières valeurs.
+const usual = (d, n = 8) => { const by = new Map(); for (const m of [...d.sport_meals].sort((a, b) => a.date.localeCompare(b.date))) if (m.name) { const k = m.name.toLowerCase(); by.set(k, { n: (by.get(k)?.n || 0) + 1, m }); } return [...by.values()].sort((a, b) => b.n - a.n || b.m.date.localeCompare(a.m.date)).slice(0, n).map(x => x.m); };
 const number = t => { t = String(t).replace(/[\s\u202f\u00a0]|kg/g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? +t : NaN; };
 const minutes = s => Math.max(1, Math.round((new Date(s.ended_at || Date.now()) - new Date(s.started_at)) / 6e4));
 const when = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => noon(s).toLocaleDateString('fr-FR', o);
-export { iso, noon, addDays, weekday, monday, kg, byPos, workouts, exercise, finished, running, setsOf, previous, plan, week, counts, volume, oneRep, history, METRICS, metricsOf, weights, change, weightRow, number, minutes, when };
+export { iso, noon, addDays, weekday, monday, kg, byPos, workouts, exercise, finished, running, setsOf, previous, plan, week, counts, volume, oneRep, history, METRICS, metricsOf, weights, change, weightRow, MACROS, TARGET, meals, eaten, targets, energy, dietDays, usual, number, minutes, when };

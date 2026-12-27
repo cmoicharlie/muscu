@@ -1,6 +1,6 @@
 // Données de l'appli : tout est gardé sur le téléphone, puis envoyé à la base dès qu'il y a internet.
 const URL_ = 'https://kbgzkjwvnilzcmkueyam.supabase.co', KEY = 'sb_publishable_NRpMetBDdi4sz3PiXHz1OQ_VIvZBmF7'; // clé publique : la base ne répond qu'après connexion
-const TABLES = ['sport_exercises', 'sport_workouts', 'sport_sessions', 'sport_sets', 'sport_weights'];
+const TABLES = ['sport_exercises', 'sport_workouts', 'sport_sessions', 'sport_sets', 'sport_weights', 'sport_meals', 'sport_targets'];
 const data = Object.fromEntries(TABLES.map(t => [t, []])), status = { connected: false, online: false, loaded: false, waiting: 0 }, watchers = new Set();
 let queue = [], db, channel, loading = null, sending = null, retry, soonTimer, pending = [];
 const emit = what => { for (const f of watchers) f(what); }, watch = f => watchers.add(f);
@@ -55,7 +55,7 @@ function load() {
   })();
 }
 const again = () => { clearTimeout(retry); retry = setTimeout(sync, 15000); };
-const clean = r => { for (const k of ['weight', 'kg', 'step']) if (r[k] != null) r[k] = +r[k]; return r; };
+const clean = r => { for (const k of ['weight', 'kg', 'step', 'protein', 'carbs', 'fat']) if (r[k] != null) r[k] = +r[k]; return r; };
 function apply(table, type, row, old) {
   const id = type === 'DELETE' ? old.id : row.id, list = data[table], i = list.findIndex(r => r.id === id);
   if (type === 'DELETE') { if (i >= 0) data[table] = list.filter(r => r.id !== id); if (table === 'sport_sessions') data.sport_sets = data.sport_sets.filter(s => s.session_id !== id); }

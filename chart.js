@@ -22,7 +22,7 @@ function lineChart(el, points, { unit = '', label = '', whole = false, format = 
     const cross = svg('line', { y1: top, y2: H - B, class: 'cross', visibility: 'hidden' }), mark = svg('circle', { r: 5, class: 'dot', visibility: 'hidden' }); s.append(cross, mark);
     const tip = document.createElement('div'); tip.className = 'sp-tip'; tip.hidden = true;
     const show = e => {
-      const px = e.clientX - s.getBoundingClientRect().left, p = points.reduce((m, q) => Math.abs(x(q) - px) < Math.abs(x(m) - px) ? q : m), at = x(p);
+      const r = s.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, p = points.reduce((m, q) => Math.abs(x(q) - px) < Math.abs(x(m) - px) ? q : m), at = x(p);
       for (const [k, v] of [['x1', at], ['x2', at], ['visibility', 'visible']]) cross.setAttribute(k, v); for (const [k, v] of [['cx', at], ['cy', y(p.value)], ['visibility', 'visible']]) mark.setAttribute(k, v);
       const strong = document.createElement('b'), small = document.createElement('span'); strong.textContent = `${format(p.value)} ${unit}`; small.textContent = [day(p.date, { day: 'numeric', month: 'short', year: 'numeric' }), p.note].filter(Boolean).join(' · ');
       tip.replaceChildren(strong, small); tip.hidden = false; tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, at - tip.offsetWidth / 2)) + 'px';

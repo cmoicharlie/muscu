@@ -21,6 +21,7 @@ document.addEventListener('visibilitychange', () => { if (box && !document.hidde
 
 function startRest(total) { unlock(); try { localStorage.setItem(LAST, total); } catch {} s = { mode: 'repos', start: Date.now(), total, paused: null, rang: false }; draw(); }
 function startFree() { unlock(); s = { mode: 'libre', start: Date.now(), paused: null }; draw(); }
+const stopRest = () => { if (s?.mode === 'repos') stop(); }; // fin de séance : plus de repos à attendre, le chrono libre continue
 function stop() { s = null; draw(); }
 function toggle() { unlock(); if (s.paused == null) s.paused = Date.now(); else { s.start += Date.now() - s.paused; s.paused = null; } draw(); }
 function add(n) { unlock(); s.total = Math.max(5, s.total + n); if (left() > 0) s.rang = false; draw(); }
@@ -44,4 +45,4 @@ function open() {
 }
 // inside : dans le dashboard, on ne force pas l'écran de l'ordinateur à rester allumé.
 function mount(el, inside) { box = el; embed = inside; shape = ''; draw(); return () => { clearInterval(timer); if (box === el) box = null; }; }
-export { mount, startRest, open, unlock, awake, clock };
+export { mount, startRest, stopRest, open, unlock, awake, clock };

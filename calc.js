@@ -48,6 +48,7 @@ function history(d, exo) {
   });
 }
 const METRICS = { max: ['Charge max', 'kg'], rm: ['1RM estimé', 'kg'], volume: ['Volume', 'kg'], reps: ['Répétitions', 'rép.'] };
+const HELP = { rm: '1RM estimé : le poids que tu pourrais sans doute soulever une seule fois, calculé d’après tes séries de 12 répétitions ou moins.', volume: 'Volume : poids × répétitions, additionné sur toute la séance.' };
 const metricsOf = e => e.bodyweight ? ['reps', 'max'] : ['max', 'rm', 'volume'];
 const weights = d => [...d.sport_weights].sort((a, b) => a.date.localeCompare(b.date));
 // Écart avec la pesée la plus proche d'il y a n jours (à une semaine près).
@@ -70,4 +71,4 @@ const usual = (d, n = 8) => { const by = new Map(); for (const m of [...d.sport_
 const number = t => { t = String(t).replace(/[\s\u202f\u00a0]|kg/g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? +t : NaN; };
 const minutes = s => Math.max(1, Math.round((new Date(s.ended_at || Date.now()) - new Date(s.started_at)) / 6e4));
 const when = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => noon(s).toLocaleDateString('fr-FR', o);
-export { iso, noon, addDays, weekday, monday, kg, byPos, workouts, exercise, finished, running, setsOf, previous, plan, week, counts, volume, oneRep, history, METRICS, metricsOf, weights, change, weightRow, MACROS, TARGET, meals, eaten, targets, energy, dietDays, usual, number, minutes, when };
+export { iso, noon, addDays, weekday, monday, kg, byPos, workouts, exercise, finished, running, setsOf, previous, plan, week, counts, volume, oneRep, history, METRICS, HELP, metricsOf, weights, change, weightRow, MACROS, TARGET, meals, eaten, targets, energy, dietDays, usual, number, minutes, when };
